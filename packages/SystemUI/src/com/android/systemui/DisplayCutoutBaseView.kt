@@ -134,15 +134,21 @@ open class DisplayCutoutBaseView : View, RegionInterceptableView {
     @VisibleForTesting(otherwise = VisibleForTesting.PROTECTED)
     public override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (!shouldDrawCutout) {
+        val drawProtection =
+            cameraProtectionProgress > HIDDEN_CAMERA_PROTECTION_SCALE && !protectionRect.isEmpty
+        if (!shouldDrawCutout && !drawProtection) {
             return
         }
         canvas.save()
         getLocationOnScreen(location)
         canvas.translate(-location[0].toFloat(), -location[1].toFloat())
 
-        drawCutouts(canvas)
-        drawCutoutProtection(canvas)
+        if (shouldDrawCutout) {
+            drawCutouts(canvas)
+        }
+        if (drawProtection) {
+            drawCutoutProtection(canvas)
+        }
         canvas.restore()
     }
 

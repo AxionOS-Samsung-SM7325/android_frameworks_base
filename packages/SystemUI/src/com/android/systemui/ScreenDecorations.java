@@ -1294,7 +1294,8 @@ public class ScreenDecorations implements
 
     static boolean shouldDrawCutout(Context context) {
         return DisplayCutout.getFillBuiltInDisplayCutout(
-                context.getResources(), context.getDisplay().getUniqueId());
+                context.getResources(), context.getDisplay().getUniqueId())
+                || context.getResources().getBoolean(R.bool.config_enableDisplayCutoutProtection);
     }
 
     @VisibleForTesting

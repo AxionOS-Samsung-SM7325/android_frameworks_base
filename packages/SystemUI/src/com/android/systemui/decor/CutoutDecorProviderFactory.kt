@@ -21,6 +21,7 @@ import android.util.Log
 import android.view.Display
 import android.view.DisplayCutout
 import android.view.DisplayInfo
+import com.android.systemui.res.R
 
 class CutoutDecorProviderFactory(private val res: Resources, private val display: Display?) :
     DecorProviderFactory {
@@ -31,7 +32,8 @@ class CutoutDecorProviderFactory(private val res: Resources, private val display
         get() {
             display?.getDisplayInfo(displayInfo)
                 ?: run { Log.w(TAG, "display is null, can't update displayInfo") }
-            return DisplayCutout.getFillBuiltInDisplayCutout(res, displayInfo.uniqueId)
+            return DisplayCutout.getFillBuiltInDisplayCutout(res, displayInfo.uniqueId) ||
+                res.getBoolean(R.bool.config_enableDisplayCutoutProtection)
         }
 
     override val providers: List<DecorProvider>
