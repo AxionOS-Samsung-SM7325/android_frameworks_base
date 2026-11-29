@@ -1527,13 +1527,21 @@ public class ScreenDecorations implements
             }
 
             if (showProtection) {
-                // Make sure that our measured height encompasses the protection
+                // Make sure that our measured height encompasses protection from y=0 so a
+                // punch-hole cutout with top > 0 does not clip the bottom of the protection ring.
                 mTotalBounds.set(mBoundingRect);
                 mTotalBounds.union((int) protectionRect.left, (int) protectionRect.top,
                         (int) protectionRect.right, (int) protectionRect.bottom);
+                int measuredWidth = mTotalBounds.width();
+                int measuredHeight = mTotalBounds.height();
+                if (mPosition == BOUNDS_POSITION_TOP) {
+                    measuredHeight = Math.max(measuredHeight, mTotalBounds.bottom);
+                } else if (mPosition == BOUNDS_POSITION_LEFT) {
+                    measuredWidth = Math.max(measuredWidth, mTotalBounds.right);
+                }
                 setMeasuredDimension(
-                        resolveSizeAndState(mTotalBounds.width(), widthMeasureSpec, 0),
-                        resolveSizeAndState(mTotalBounds.height(), heightMeasureSpec, 0));
+                        resolveSizeAndState(measuredWidth, widthMeasureSpec, 0),
+                        resolveSizeAndState(measuredHeight, heightMeasureSpec, 0));
             } else {
                 setMeasuredDimension(
                         resolveSizeAndState(mBoundingRect.width(), widthMeasureSpec, 0),
