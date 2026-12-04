@@ -20,12 +20,14 @@ import static android.telephony.TelephonyManager.SIM_STATE_READY;
 import static android.text.format.DateUtils.FORMAT_ABBREV_MONTH;
 import static android.text.format.DateUtils.FORMAT_SHOW_DATE;
 
+import android.net.NetworkStats;
 import android.app.usage.NetworkStats.Bucket;
 import android.app.usage.NetworkStatsManager;
 import android.content.Context;
 import android.net.NetworkPolicy;
 import android.net.NetworkPolicyManager;
 import android.net.NetworkTemplate;
+import android.net.wifi.WifiManager;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.text.format.DateUtils;
@@ -36,9 +38,14 @@ import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.ArrayUtils;
 
+import java.time.DayOfWeek;
 import java.time.ZonedDateTime;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
+import java.time.temporal.WeekFields;
 import java.util.Iterator;
 import java.util.Locale;
+import java.util.Set;
 
 public class DataUsageController {
 
@@ -52,6 +59,7 @@ public class DataUsageController {
     private final Context mContext;
     private final NetworkPolicyManager mPolicyManager;
     private final NetworkStatsManager mNetworkStatsManager;
+    private final WifiManager mWifiManager;
 
     private Callback mCallback;
     private NetworkNameProvider mNetworkController;
@@ -61,6 +69,7 @@ public class DataUsageController {
         mContext = context;
         mPolicyManager = NetworkPolicyManager.from(mContext);
         mNetworkStatsManager = context.getSystemService(NetworkStatsManager.class);
+        mWifiManager = (WifiManager) context.getSystemService(Context.WIFI_SERVICE);
         mSubscriptionId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
     }
 
@@ -92,6 +101,93 @@ public class DataUsageController {
     private DataUsageInfo warn(String msg) {
         Log.w(TAG, "Failed to get data usage, " + msg);
         return null;
+    }
+
+    private NetworkTemplate getMobileTemplate() {
+        TelephonyManager tm = TelephonyManager.from(mContext);
+        String subscriberId = tm.createForSubscriptionId(mSubscriptionId).getSubscriberId();
+        NetworkTemplate.Builder builder = (subscriberId != null)
+                ? new NetworkTemplate.Builder(NetworkTemplate.MATCH_CARRIER)
+                        .setSubscriberIds(Set.of(subscriberId))
+                : new NetworkTemplate.Builder(NetworkTemplate.MATCH_MOBILE);
+        return builder.setMeteredness(NetworkStats.METERED_YES).build();
+    }
+
+    public DataUsageInfo getDailyDataUsageInfo() {
+        return getDailyDataUsageInfo(getMobileTemplate());
+    }
+
+    public DataUsageInfo getWeeklyDataUsageInfo() {
+        return getWeeklyDataUsageInfo(getMobileTemplate());
+    }
+
+    public DataUsageInfo getWifiDailyDataUsageInfo(boolean currentNetwork) {
+        return getDailyDataUsageInfo(getWifiNetworkTemplate(currentNetwork));
+    }
+
+    public DataUsageInfo getWifiWeeklyDataUsageInfo(boolean currentNetwork) {
+        return getWeeklyDataUsageInfo(getWifiNetworkTemplate(currentNetwork));
+    }
+
+    public NetworkTemplate getWifiNetworkTemplate(boolean currentNetwork) {
+        final NetworkTemplate.Builder builder =
+                new NetworkTemplate.Builder(NetworkTemplate.MATCH_WIFI);
+        if (currentNetwork && mWifiManager != null) {
+            final var info = mWifiManager.getConnectionInfo();
+            if (info != null) {
+                final String networkKey = info.getNetworkKey();
+                if (networkKey != null && !networkKey.isEmpty()) {
+                    builder.setWifiNetworkKeys(Set.of(networkKey));
+                }
+            }
+        }
+        return builder.build();
+    }
+
+    public DataUsageInfo getDailyDataUsageInfo(NetworkTemplate template) {
+        final ZoneId zone = ZoneId.systemDefault();
+        final ZonedDateTime now = ZonedDateTime.now(zone);
+        final long start = now.toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli();
+        final long end = now.toInstant().toEpochMilli();
+        return getWindowDataUsageInfo(template, start, end);
+    }
+
+    public DataUsageInfo getWeeklyDataUsageInfo(NetworkTemplate template) {
+        final ZoneId zone = ZoneId.systemDefault();
+        final DayOfWeek weekStart = WeekFields.of(Locale.getDefault()).getFirstDayOfWeek();
+        final ZonedDateTime now = ZonedDateTime.now(zone);
+        final long start = now.with(TemporalAdjusters.previousOrSame(weekStart))
+                .toLocalDate()
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli();
+        final long end = now.toInstant().toEpochMilli();
+        return getWindowDataUsageInfo(template, start, end);
+    }
+
+    private DataUsageInfo getWindowDataUsageInfo(NetworkTemplate template, long start, long end) {
+        final NetworkPolicy policy = findNetworkPolicy(template);
+        final long totalBytes = getUsageLevel(template, start, end);
+        if (totalBytes < 0L) {
+            return warn("no entry data");
+        }
+        final DataUsageInfo usage = new DataUsageInfo();
+        usage.startDate = start;
+        usage.usageLevel = totalBytes;
+        usage.period = formatDateRange(start, end);
+        usage.cycleStart = start;
+        usage.cycleEnd = end;
+
+        if (policy != null) {
+            usage.limitLevel = policy.limitBytes > 0 ? policy.limitBytes : 0;
+            usage.warningLevel = policy.warningBytes > 0 ? policy.warningBytes : 0;
+        } else {
+            usage.warningLevel = getDefaultWarningLevel();
+        }
+        if (mNetworkController != null) {
+            usage.carrier = mNetworkController.getMobileDataNetworkName();
+        }
+        return usage;
     }
 
     public DataUsageInfo getDataUsageInfo(NetworkTemplate template) {
